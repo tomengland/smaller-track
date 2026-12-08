@@ -16,9 +16,10 @@ internal static class SmallerTrack
     private const string LeftName = "SuperCurtainLeft";
     private const string RightName = "SuperCurtainRight";
 
-    // The ASUS ASUF1209 touchpad on the GU606AW reports a 147.50 mm X range.
+    // The ASUS ASUF1209 touchpad on the ROG Strix SCAR 18 G835LXG reports a 147.50 mm X range
+    // (same part as the Zephyrus G16 GU606AW). Values are in 0.01 mm: left 10%, right 25%.
     private const int LeftEdge = 1475;
-    private const int RightEdge = 2950;
+    private const int RightEdge = 3688;
 
     [STAThread]
     private static int Main(string[] args)
@@ -99,7 +100,7 @@ internal static class SmallerTrack
         layout.Controls.Add(new Label
         {
             Dock = DockStyle.Fill,
-            Text = "ASUS Zephyrus G16 GU606AW  |  Left 10%  ·  Right 20%"
+            Text = "ASUS ROG Strix SCAR 18 G835LXG  |  Left 10%  ·  Right 25%"
         }, 0, 0);
         layout.Controls.Add(new Label
         {
@@ -124,7 +125,7 @@ internal static class SmallerTrack
                 restore.Enabled = key != null && key.GetValue(BackupName) != null;
                 bool saved = key != null && Equals(key.GetValue(LeftName), LeftEdge)
                     && Equals(key.GetValue(RightName), RightEdge);
-                status.Text = saved ? "The 10% / 20% settings are saved." : "The 10% / 20% settings are not saved.";
+                status.Text = saved ? "The 10% / 25% settings are saved." : "The 10% / 25% settings are not saved.";
             }
         };
         apply.Click += delegate { if (RunElevated(window, "--apply")) refresh(); };
