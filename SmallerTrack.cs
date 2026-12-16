@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
@@ -16,10 +17,10 @@ internal static class SmallerTrack
     private const string LeftName = "SuperCurtainLeft";
     private const string RightName = "SuperCurtainRight";
 
-    // The ASUS ASUF1209 touchpad on the ROG Strix SCAR 18 G835LXG reports a 147.50 mm X range
-    // (same part as the Zephyrus G16 GU606AW). Values are in 0.01 mm: left 10%, right 25%.
-    private const int LeftEdge = 1475;
-    private const int RightEdge = 3688;
+    // Edge zones as a share of the touchpad width. Tuned for the ASUS Vivobook S16 (Snapdragon X2 Elite).
+    private const int LeftPercent = 10;
+    private const int RightPercent = 20;
+    private static readonly string Preset = "Left " + LeftPercent + "%  ·  Right " + RightPercent + "%";
 
     [STAThread]
     private static int Main(string[] args)
@@ -53,7 +54,7 @@ internal static class SmallerTrack
                     using (RegistryKey key = Registry.LocalMachine.CreateSubKey(SettingsPath))
                     {
                         if (args[0] == "--apply")
-                            Apply(key);
+                            Apply(key, EdgesFor(Touchpad.WidthInHundredthsOfMm()));
                         else
                             Restore(key);
                     }
@@ -100,7 +101,7 @@ internal static class SmallerTrack
         layout.Controls.Add(new Label
         {
             Dock = DockStyle.Fill,
-            Text = "ASUS ROG Strix SCAR 18 G835LXG  |  Left 10%  ·  Right 25%"
+            Text = "ASUS Vivobook S16  |  " + Preset
         }, 0, 0);
         layout.Controls.Add(new Label
         {
@@ -118,14 +119,26 @@ internal static class SmallerTrack
         actions.Controls.Add(apply);
         actions.Controls.Add(restore);
 
+        int[] edges = null;
+        string widthError = null;
+        try { edges = EdgesFor(Touchpad.WidthInHundredthsOfMm()); }
+        catch (Exception error) { widthError = error.Message; }
+
         Action refresh = delegate
         {
             using (RegistryKey key = Registry.LocalMachine.OpenSubKey(SettingsPath))
             {
                 restore.Enabled = key != null && key.GetValue(BackupName) != null;
-                bool saved = key != null && Equals(key.GetValue(LeftName), LeftEdge)
-                    && Equals(key.GetValue(RightName), RightEdge);
-                status.Text = saved ? "The 10% / 25% settings are saved." : "The 10% / 25% settings are not saved.";
+                apply.Enabled = edges != null;
+                if (edges == null)
+                {
+                    status.Text = widthError;
+                    return;
+                }
+                bool saved = key != null && Equals(key.GetValue(LeftName), edges[0])
+                    && Equals(key.GetValue(RightName), edges[1]);
+                status.Text = string.Format(CultureInfo.CurrentCulture, "Touchpad {0:0.0} mm wide. The {1}% / {2}% settings are {3}.",
+                    edges[2] / 100.0, LeftPercent, RightPercent, saved ? "saved" : "not saved");
             }
         };
         apply.Click += delegate { if (RunElevated(window, "--apply")) refresh(); };
@@ -161,7 +174,18 @@ internal static class SmallerTrack
         }
     }
 
-    private static void Apply(RegistryKey key)
+    // Returns { left, right, width }, all in 0.01 mm.
+    private static int[] EdgesFor(int width)
+    {
+        return new[]
+        {
+            (int)Math.Round(width * LeftPercent / 100.0),
+            (int)Math.Round(width * RightPercent / 100.0),
+            width
+        };
+    }
+
+    private static void Apply(RegistryKey key, int[] edges)
     {
         string[] previous = ReadBackup(key);
         if (previous == null)
@@ -171,8 +195,8 @@ internal static class SmallerTrack
             key.Flush();
         }
 
-        key.SetValue(LeftName, LeftEdge, RegistryValueKind.DWord);
-        key.SetValue(RightName, RightEdge, RegistryValueKind.DWord);
+        key.SetValue(LeftName, edges[0], RegistryValueKind.DWord);
+        key.SetValue(RightName, edges[1], RegistryValueKind.DWord);
     }
 
     private static void Restore(RegistryKey key)
@@ -225,5 +249,112 @@ internal static class SmallerTrack
             key.SetValue(name, value.Value, RegistryValueKind.DWord);
         else
             key.DeleteValue(name, false);
+    }
+}
+
+// Reads the physical X range that the precision touchpad reports in its HID descriptor.
+internal static class Touchpad
+{
+    private const uint RimTypeHid = 2;
+    private const uint RidiPreparsedData = 0x20000005;
+    private const uint RidiDeviceInfo = 0x2000000b;
+    private const int HidpStatusSuccess = 0x00110000;
+    private const int ValueCapsSize = 72;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RawInputDeviceList
+    {
+        public IntPtr Device;
+        public uint Type;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetRawInputDeviceList([Out] RawInputDeviceList[] list, ref uint count, uint size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetRawInputDeviceInfo(IntPtr device, uint command, byte[] data, ref uint size);
+
+    [DllImport("hid.dll")]
+    private static extern int HidP_GetCaps(byte[] preparsedData, byte[] capabilities);
+
+    [DllImport("hid.dll")]
+    private static extern int HidP_GetValueCaps(int reportType, byte[] valueCaps, ref ushort length, byte[] preparsedData);
+
+    public static int WidthInHundredthsOfMm()
+    {
+        uint count = 0;
+        uint itemSize = (uint)Marshal.SizeOf(typeof(RawInputDeviceList));
+        GetRawInputDeviceList(null, ref count, itemSize);
+        var devices = new RawInputDeviceList[count];
+        if (count == 0 || GetRawInputDeviceList(devices, ref count, itemSize) == uint.MaxValue)
+            throw new InvalidOperationException("Windows did not list any input devices.");
+
+        foreach (RawInputDeviceList device in devices)
+        {
+            if (device.Type != RimTypeHid)
+                continue;
+            byte[] info = Query(device.Device, RidiDeviceInfo, true);
+            // RID_DEVICE_INFO: cbSize, dwType, then RID_DEVICE_INFO_HID (vendor, product, version, usage page, usage).
+            if (info == null || BitConverter.ToUInt16(info, 20) != 0x0D || BitConverter.ToUInt16(info, 22) != 0x05)
+                continue;
+            byte[] preparsed = Query(device.Device, RidiPreparsedData, false);
+            if (preparsed == null)
+                continue;
+            int width = XWidth(preparsed);
+            if (width > 0)
+                return width;
+        }
+        throw new InvalidOperationException("No precision touchpad reporting its physical size was found.");
+    }
+
+    private static byte[] Query(IntPtr device, uint command, bool deviceInfo)
+    {
+        uint size = 0;
+        GetRawInputDeviceInfo(device, command, null, ref size);
+        if (size == 0)
+            return null;
+        var data = new byte[size];
+        if (deviceInfo)
+            BitConverter.GetBytes(size).CopyTo(data, 0);
+        return GetRawInputDeviceInfo(device, command, data, ref size) == uint.MaxValue ? null : data;
+    }
+
+    private static int XWidth(byte[] preparsed)
+    {
+        var caps = new byte[64];
+        if (HidP_GetCaps(preparsed, caps) != HidpStatusSuccess)
+            return 0;
+        ushort length = BitConverter.ToUInt16(caps, 48); // NumberInputValueCaps
+        if (length == 0)
+            return 0;
+        var values = new byte[length * ValueCapsSize];
+        if (HidP_GetValueCaps(0, values, ref length, preparsed) != HidpStatusSuccess)
+            return 0;
+
+        int widest = 0;
+        for (int i = 0; i < length; i++)
+        {
+            int o = i * ValueCapsSize;
+            bool isRange = values[o + 12] != 0;
+            if (BitConverter.ToUInt16(values, o) != 0x01 || isRange || BitConverter.ToUInt16(values, o + 56) != 0x30)
+                continue; // Not Generic Desktop X.
+            int exponent = (int)(BitConverter.ToUInt32(values, o + 32) & 0xF);
+            if (exponent > 7)
+                exponent -= 16;
+            uint units = BitConverter.ToUInt32(values, o + 36);
+            long span = (long)BitConverter.ToInt32(values, o + 52) - BitConverter.ToInt32(values, o + 48);
+            double mm;
+            if (units == 0x11)
+                mm = span * Math.Pow(10, exponent) * 10;   // centimetres
+            else if (units == 0x13)
+                mm = span * Math.Pow(10, exponent) * 25.4; // inches
+            else
+                continue;
+            int hundredths = (int)Math.Round(mm * 100);
+            // Ignore implausible sizes (under 3 cm or over 30 cm).
+            if (hundredths >= 3000 && hundredths <= 30000 && hundredths > widest)
+                widest = hundredths;
+        }
+        return widest;
     }
 }
