@@ -16,9 +16,9 @@ internal static class SmallerTrack
     private const string LeftName = "SuperCurtainLeft";
     private const string RightName = "SuperCurtainRight";
 
-    // The ASUS Zenbook S 16 touchpad is about 150.30 mm wide. Values are in 0.01 mm: left 10%, right 20%.
-    private const int LeftEdge = 1503;
-    private const int RightEdge = 3006;
+    // The ASUS ROG Zephyrus G16 (2026, GU606) touchpad reports a 147.50 mm X range. Values are in 0.01 mm: left 10%, right 20%.
+    private const int LeftEdge = 1475;
+    private const int RightEdge = 2950;
 
     [STAThread]
     private static int Main(string[] args)
@@ -99,7 +99,7 @@ internal static class SmallerTrack
         layout.Controls.Add(new Label
         {
             Dock = DockStyle.Fill,
-            Text = "ASUS Zenbook S 16  |  Left 10%  ·  Right 20%"
+            Text = "ASUS ROG Zephyrus G16 (2026)  |  Left 10%  ·  Right 20%"
         }, 0, 0);
         layout.Controls.Add(new Label
         {
