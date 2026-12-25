@@ -16,9 +16,10 @@ internal static class SmallerTrack
     private const string LeftName = "SuperCurtainLeft";
     private const string RightName = "SuperCurtainRight";
 
-    // The ASUS ROG Zephyrus G16 (2026, GU606) touchpad reports a 147.50 mm X range. Values are in 0.01 mm: left 10%, right 20%.
-    private const int LeftEdge = 1475;
-    private const int RightEdge = 2950;
+    // Razer Blade 16 (2026, RZ09-0581): HID reports 146.4 mm. Windows uses 0.01 mm units.
+    private const int TouchpadWidth = 14640;
+    private const int LeftEdge = TouchpadWidth * 10 / 100;
+    private const int RightEdge = TouchpadWidth * 15 / 100;
 
     [STAThread]
     private static int Main(string[] args)
@@ -99,7 +100,7 @@ internal static class SmallerTrack
         layout.Controls.Add(new Label
         {
             Dock = DockStyle.Fill,
-            Text = "ASUS ROG Zephyrus G16 (2026)  |  Left 10%  ·  Right 20%"
+            Text = "Razer Blade 16 (2026)  |  Left 10%  |  Right 15%"
         }, 0, 0);
         layout.Controls.Add(new Label
         {
@@ -124,7 +125,7 @@ internal static class SmallerTrack
                 restore.Enabled = key != null && key.GetValue(BackupName) != null;
                 bool saved = key != null && Equals(key.GetValue(LeftName), LeftEdge)
                     && Equals(key.GetValue(RightName), RightEdge);
-                status.Text = saved ? "The 10% / 20% settings are saved." : "The 10% / 20% settings are not saved.";
+                status.Text = saved ? "The 10% / 15% settings are saved." : "The 10% / 15% settings are not saved.";
             }
         };
         apply.Click += delegate { if (RunElevated(window, "--apply")) refresh(); };
